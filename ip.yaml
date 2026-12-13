@@ -2,6 +2,7 @@ name: amba
 version: 0.1.0
 spec: '2.0'
 kind: library
+layer: L3a
 identity:
   slug: amba-openxirang-bsv
   display_name: AMBA bindings for the neutral register and memory contracts
@@ -9,10 +10,6 @@ identity:
     adapters.
   category: infrastructure
   maturity: formal
-deps:
-  xrabi: ^0.1
-dev_deps:
-  xrchan: ^0.1
 params:
   aw:
     type: choice
@@ -32,3 +29,7 @@ test:
   noarea:
   - aw
   - dw
+deps:
+  xrabi: ^0.1
+dev_deps:
+  xrchan: ^0.1
