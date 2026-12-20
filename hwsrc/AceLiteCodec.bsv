@@ -48,4 +48,64 @@ function Bit#(4) acquireToAceArSnoop(CohAcquire#(aw, iw) a);
   endcase;
 endfunction
 
+
+// Synthesizable ACE-Lite IO-DMA to CohBus bridge with QoS propagation.
+interface AceLiteIoBridgeIfc#(numeric type aw, numeric type dw, numeric type iw);
+  (* always_ready, always_enabled *)
+  method Action dmaRdReq(Bool valid, Bit#(aw) addr, Bit#(4) arsnoop, Bit#(4) arqos, Bit#(iw) id);
+  (* always_ready *) method Bool                   dmaRdReady;
+  (* always_ready, always_enabled *)
+  method Action dmaWrReq(Bool valid, Bit#(aw) addr, Bit#(3) awsnoop, Bit#(4) awqos, Bit#(dw) wdata, Bit#(iw) id);
+  (* always_ready *) method Bool                   dmaWrReady;
+  (* always_ready *) method Bool                   cohAcqValid;
+  (* always_ready *) method CohQosReq#(aw, iw)     cohAcq;
+  (* always_ready, always_enabled *) method Action cohAcqReady(Bool r);
+  (* always_ready *) method Bool                   cohRelValid;
+  (* always_ready *) method CohRelease#(aw, dw, iw) cohRel;
+  (* always_ready, always_enabled *) method Action cohRelReady(Bool r);
+endinterface
+
+module mkAceLiteIoBridge(AceLiteIoBridgeIfc#(aw, dw, iw));
+  Reg#(Bool)                 rdPendR <- mkReg(False);
+  Reg#(CohQosReq#(aw, iw))   rdReqR  <- mkRegU;
+  Reg#(Bool)                 wrPendR <- mkReg(False);
+  Reg#(CohRelease#(aw, dw, iw)) wrRelR <- mkRegU;
+  PulseWire                  acqRdyW <- mkPulseWire;
+  PulseWire                  relRdyW <- mkPulseWire;
+
+  method Action dmaRdReq(Bool valid, Bit#(aw) addr, Bit#(4) arsnoop, Bit#(4) arqos, Bit#(iw) id);
+    if (valid && !rdPendR) begin
+      rdReqR <= CohQosReq {
+        base: aceLiteToAcquire(addr, arsnoop, id),
+        cmo: CmoNone,
+        amo: AmoNone,
+        qosId: arqos,
+        acqRel: False
+      };
+      rdPendR <= True;
+    end else if (rdPendR && acqRdyW) begin
+      rdPendR <= False;
+    end
+  endmethod
+  method Bool dmaRdReady = !rdPendR;
+
+  method Action dmaWrReq(Bool valid, Bit#(aw) addr, Bit#(3) awsnoop, Bit#(4) awqos, Bit#(dw) wdata, Bit#(iw) id);
+    if (valid && !wrPendR) begin
+      wrRelR  <= aceLiteToRelease(addr, awsnoop, wdata, id);
+      wrPendR <= True;
+    end else if (wrPendR && relRdyW) begin
+      wrPendR <= False;
+    end
+  endmethod
+  method Bool dmaWrReady = !wrPendR;
+
+  method Bool cohAcqValid = rdPendR;
+  method CohQosReq#(aw, iw) cohAcq = rdReqR;
+  method Action cohAcqReady(Bool r); if (r) acqRdyW.send; endmethod
+
+  method Bool cohRelValid = wrPendR;
+  method CohRelease#(aw, dw, iw) cohRel = wrRelR;
+  method Action cohRelReady(Bool r); if (r) relRdyW.send; endmethod
+endmodule
+
 endpackage
